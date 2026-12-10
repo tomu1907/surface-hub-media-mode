@@ -215,7 +215,35 @@ function Register-Protocol([string]$Name, [string]$Command) {
     Set-ItemProperty "$Key\shell\open\command" -Name '(default)' -Value $Command
 }
 Register-Protocol 'hubshutdown' "`"$env:SystemRoot\System32\shutdown.exe`" /s /t 0"
-if ($Board) { Register-Protocol 'hubboard' "`"$($Board.FullName)`"" }
+
+# Start OpenBoard through a helper: sets the working directory, prefers the user's own
+# installation, brings the window to the front and logs errors
+$BoardScript = @'
+$log = "$env:LOCALAPPDATA\HubMedia-board.log"
+try {
+    $exe = $null
+    foreach ($path in "$env:LOCALAPPDATA\Programs\OpenBoard*", "$env:LOCALAPPDATA\OpenBoard*",
+                      "$env:ProgramFiles\OpenBoard*", "${env:ProgramFiles(x86)}\OpenBoard*") {
+        $exe = Get-ChildItem $path -Recurse -Filter OpenBoard.exe -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($exe) { break }
+    }
+    if (-not $exe) { throw 'OpenBoard.exe not found' }
+    "$(Get-Date) starting $($exe.FullName)" | Set-Content $log
+    $p = Get-Process OpenBoard -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $p) { $p = Start-Process $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru }
+    $ws = New-Object -ComObject WScript.Shell
+    foreach ($try in 1..20) {
+        Start-Sleep -Milliseconds 500
+        if ($p.HasExited) { throw "OpenBoard exited with code $($p.ExitCode)" }
+        if ($ws.AppActivate($p.Id)) { break }
+    }
+} catch { "$(Get-Date) $_" | Add-Content $log }
+'@
+Set-Content -Path "$Dir\board.ps1" -Value $BoardScript -Encoding UTF8
+if ($Board) {
+    Register-Protocol 'hubboard' "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Dir\board.ps1`""
+}
 
 # Keep Edge from prompting (local pages only)
 $EdgeKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'

@@ -65,4 +65,4 @@ Restart-Computer
 | Sign-in method not allowed | Run the script again as administrator |
 | Page is blocked | Check `edge://policy`, add the domain to `$AllowUrls` if needed |
 | Teams starts again | Run the script again after updates or maintenance |
-| OpenBoard does not start | Install OpenBoard, run the script again and check its output |
+| OpenBoard does not start | Run the script again and check `%LOCALAPPDATA%\HubMedia-board.log` of the `Media` account |
