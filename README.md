@@ -9,7 +9,8 @@ Turns a Surface Hub 2 running Microsoft Teams Rooms on Windows into a media devi
 - Automatic sign-in with a dedicated non-admin account `Media`
 - Tiles for Netflix, Disney+, Prime Video, YouTube, ARD Mediathek, ZDF and a whiteboard
 - Services open in a second tab; a floating home button brings you back
-- Shut down button
+- Power menu with shut down and restart
+- Clock, greeting and an ambient mode after 3 minutes of inactivity
 - Return to Teams Rooms with `-Rollback`
 
 ## Requirements
@@ -45,7 +46,7 @@ Restart-Computer
 |---|---|---|
 | Auto-logon | Account `Media` instead of `Skype` | Yes |
 | Scheduled tasks | `HubMediaStart`, `HubMediaHome` | Yes |
-| Registry | Protocols `hubshutdown:` and `hubboard:` | Yes |
+| Registry | Protocols `hubshutdown:`, `hubrestart:` and `hubboard:` | Yes |
 | Edge policies | `URLAllowlist`, `AutoLaunchProtocolsFromOrigins` | Yes |
 | Account `Media` | New, no password | No |
 | User rights | Log on locally and shut down for `Media` | No |

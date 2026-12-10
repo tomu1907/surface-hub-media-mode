@@ -26,7 +26,7 @@ $AllowUrls = @(
     "file:///$($Dir.Replace('\','/'))/index.html",
     'netflix.com', 'disneyplus.com', 'primevideo.com', 'amazon.de', 'amazon.com',
     'youtube.com', 'accounts.google.com', 'ardmediathek.de', 'ard.de', 'zdf.de',
-    'excalidraw.com', 'hubshutdown:*', 'hubboard:*'
+    'excalidraw.com', 'hubshutdown:*', 'hubboard:*', 'hubrestart:*'
 )
 
 function Set-AutoLogon([string]$Name) {
@@ -43,7 +43,7 @@ if (-not (Get-LocalUser -Name 'Skype' -ErrorAction SilentlyContinue)) {
 if ($Rollback) {
     Set-AutoLogon 'Skype'
     Unregister-ScheduledTask -TaskName 'HubMediaHome' -Confirm:$false -ErrorAction SilentlyContinue
-    Remove-Item 'HKLM:\SOFTWARE\Classes\hubshutdown', 'HKLM:\SOFTWARE\Classes\hubboard' -Recurse -ErrorAction SilentlyContinue
+    Remove-Item 'HKLM:\SOFTWARE\Classes\hubshutdown', 'HKLM:\SOFTWARE\Classes\hubboard', 'HKLM:\SOFTWARE\Classes\hubrestart' -Recurse -ErrorAction SilentlyContinue
     $p = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -ErrorAction SilentlyContinue
     if ($p.AutoLaunchProtocolsFromOrigins -like '*hubshutdown*') {
         Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name AutoLaunchProtocolsFromOrigins
@@ -118,58 +118,105 @@ $Html = @'
 <title>Media Hub</title>
 <style>
   * { box-sizing: border-box; margin: 0; }
-  html, body { height: 100%; }
-  body { background: #101820; color: #fff; font-family: "Segoe UI", sans-serif;
-         display: flex; flex-direction: column; padding: 4vh 4vw; gap: 4vh; }
-  header { display: flex; justify-content: space-between; align-items: center;
-           font-size: 4vh; font-weight: 300; }
-  main { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr);
-         grid-auto-rows: 1fr; gap: 3vh; }
-  main a { display: flex; flex-direction: column; justify-content: space-between;
-      padding: 3vh; border-radius: 2vh; background: var(--c); color: #fff;
-      text-decoration: none; font-size: 4vh; font-weight: 600; }
-  main img, main svg { width: 12vh; height: 12vh; border-radius: 2vh; }
-  button { font: inherit; font-size: 3vh; color: #fff; background: #3a4650;
-           border: 0; border-radius: 1.5vh; padding: 2vh 3vh; margin-left: 3vw; }
-  a:active, button:active { filter: brightness(1.3); }
-  button.confirm { background: #c4302b; }
+  html, body { height: 100%; overflow: hidden; }
+  body { color: #fff; font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif;
+         display: flex; flex-direction: column; padding: 5vh 5vw; gap: 3.5vh; user-select: none;
+         background: linear-gradient(130deg, #0b1020, #1b1740, #0a2b38, #0b1020);
+         background-size: 300% 300%; animation: drift 40s ease-in-out infinite alternate; }
+  @keyframes drift { to { background-position: 100% 100%; } }
+  header { display: flex; justify-content: space-between; align-items: flex-start; }
+  #time { font-size: 11vh; font-weight: 200; line-height: 1; }
+  #greet { font-size: 3vh; opacity: .7; margin-top: 1vh; }
+  button { font: inherit; color: #fff; border: 1px solid #ffffff2e; background: #ffffff14;
+           border-radius: 99px; font-size: 3vh; padding: 2vh 4vh; }
+  #power { width: 9vh; height: 9vh; padding: 0; font-size: 4vh; }
+  .row { display: grid; gap: 3vh; }
+  #big { flex: 3; grid-template-columns: repeat(4, 1fr); }
+  #small { flex: 1.4; grid-template-columns: repeat(3, 1fr); }
+  .tile { display: flex; flex-direction: column; align-items: center; justify-content: center;
+          gap: 2.5vh; min-height: 0; color: #fff; text-decoration: none; font-size: 3.4vh;
+          border-radius: 4vh; border: 1px solid #ffffff26; backdrop-filter: blur(20px);
+          background: radial-gradient(circle at 50% 0%, rgb(var(--c) / .55), transparent 75%), #ffffff10;
+          box-shadow: 0 2vh 5vh #0006; transition: transform .25s cubic-bezier(.3, 1.8, .5, 1); }
+  #small .tile { flex-direction: row; }
+  .tile:active { transform: scale(.94); }
+  .tile img, .tile svg { width: 13vh; height: 13vh; border-radius: 3vh; }
+  #small img, #small svg { width: 7vh; height: 7vh; border-radius: 1.5vh; }
+  .overlay { position: fixed; inset: 0; display: none; align-items: center;
+             justify-content: center; gap: 3vh; }
+  .overlay.on { display: flex; }
+  #menu { background: #000b; }
+  #ambient { background: #000; }
+  #big-time { font-size: 22vh; font-weight: 100; opacity: .55; transition: transform 2s; }
 </style>
 </head>
 <body>
 <header>
-  <span>What would you like to watch?</span>
-  <span><span id="clock"></span><button id="off">&#x23FB; Shut down</button></span>
+  <div><div id="time"></div><div id="greet"></div></div>
+  <button id="power" aria-label="Power">&#x23FB;</button>
 </header>
-<main></main>
+<div class="row" id="big"></div>
+<div class="row" id="small"></div>
+<div class="overlay" id="menu">
+  <button data-go="hubshutdown:">Shut down</button>
+  <button data-go="hubrestart:">Restart</button>
+  <button>Cancel</button>
+</div>
+<div class="overlay" id="ambient"><div id="big-time"></div></div>
 <script>
-  const tiles = [
-    ['Netflix', 'netflix.com', '#6d0d12'], ['Disney+', 'disneyplus.com', '#14328c'],
-    ['Prime Video', 'primevideo.com', '#0b6b8a'], ['YouTube', 'youtube.com', '#8f221e'],
-    ['ARD Mediathek', 'ardmediathek.de', '#26466d'], ['ZDF', 'zdf.de', '#b85c00']
-  ];
-  const main = document.querySelector('main');
-  for (const [name, domain, color] of tiles) {
-    main.insertAdjacentHTML('beforeend',
-      `<a href="https://www.${domain}" target="media" style="--c:${color}">
-       <img src="https://www.google.com/s2/favicons?domain=${domain}&sz=128" alt=""
-            onerror="this.style.visibility='hidden'">${name}</a>`);
+  const $ = id => document.getElementById(id);
+  const icon = d => `<img src="https://www.google.com/s2/favicons?domain=${d}&sz=128" alt=""
+      onerror="this.style.visibility='hidden'">`;
+  function tile(row, name, href, color, art) {
+    $(row).insertAdjacentHTML('beforeend', `<a class="tile" href="${href}" style="--c:${color}"
+      ${href.startsWith('http') ? 'target="media"' : ''}>${art}<span>${name}</span></a>`);
   }
+  const web = (row, name, d, color) => tile(row, name, `https://www.${d}`, color, icon(d));
+  web('big', 'Netflix', 'netflix.com', '229 9 20');
+  web('big', 'Disney+', 'disneyplus.com', '40 90 220');
+  web('big', 'Prime Video', 'primevideo.com', '0 168 225');
+  web('big', 'YouTube', 'youtube.com', '255 60 50');
+  web('small', 'ARD Mediathek', 'ardmediathek.de', '70 120 200');
+  web('small', 'ZDF', 'zdf.de', '250 125 25');
   const pen = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6">
     <rect x="2" y="4" width="20" height="14" rx="2"/><path d="M7 14l2-4 3 3 5-6M8 21h8"/></svg>`;
   const board = __BOARD__;
-  main.insertAdjacentHTML('beforeend',
-    `<a ${board ? 'href="hubboard:"' : 'href="https://excalidraw.com" target="media"'}
-        style="--c:#2e6b4f">${pen}Whiteboard</a>`);
+  tile('small', 'Whiteboard', board ? 'hubboard:' : 'https://excalidraw.com', '60 180 120', pen);
 
-  const off = document.getElementById('off');
-  off.onclick = () => {
-    if (off.classList.contains('confirm')) { location.href = 'hubshutdown:'; return; }
-    off.classList.add('confirm'); off.textContent = 'Sure? Tap again';
-    setTimeout(() => { off.classList.remove('confirm'); off.textContent = '\u23FB Shut down'; }, 4000);
+  document.querySelectorAll('.tile').forEach(t => t.addEventListener('click', () => {
+    const label = t.querySelector('span'), name = label.textContent;
+    if (name.startsWith('Opening')) return;
+    label.textContent = 'Opening \u2026';
+    setTimeout(() => label.textContent = name, 2500);
+  }));
+
+  $('power').onclick = () => $('menu').classList.add('on');
+  $('menu').onclick = e => {
+    $('menu').classList.remove('on');
+    if (e.target.dataset.go) location.href = e.target.dataset.go;
   };
-  const tick = () => document.getElementById('clock').textContent =
-    new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  tick(); setInterval(tick, 10000);
+
+  function tick() {
+    const now = new Date(), h = now.getHours();
+    const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    $('time').textContent = $('big-time').textContent = time;
+    const hello = h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+    $('greet').textContent = hello + ' \u00B7 ' +
+      now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  }
+  tick(); setInterval(tick, 5000);
+
+  // Ambient mode after 3 minutes without input; the clock moves to protect the display
+  let idle;
+  function wake() {
+    clearTimeout(idle);
+    idle = setTimeout(() => $('ambient').classList.add('on'), 180000);
+  }
+  setInterval(() => $('big-time').style.transform =
+    `translate(${Math.random() * 40 - 20}vw, ${Math.random() * 40 - 20}vh)`, 30000);
+  $('ambient').onclick = () => $('ambient').classList.remove('on');
+  ['pointerdown', 'keydown', 'visibilitychange'].forEach(e => document.addEventListener(e, wake));
+  wake();
 </script>
 </body>
 </html>
@@ -245,12 +292,15 @@ if ($Board) {
     Register-Protocol 'hubboard' "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Dir\board.ps1`""
 }
 
+Register-Protocol 'hubrestart' "`"$env:SystemRoot\System32\shutdown.exe`" /r /t 0"
+
 # Keep Edge from prompting (local pages only)
 $EdgeKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
 if (-not (Test-Path $EdgeKey)) { New-Item $EdgeKey -Force | Out-Null }
-if (-not (Get-ItemProperty $EdgeKey).AutoLaunchProtocolsFromOrigins) {
-    $Json = '[{"protocol":"hubshutdown","allowed_origins":["file://*"]},{"protocol":"hubboard","allowed_origins":["file://*"]}]'
-    New-ItemProperty $EdgeKey -Name AutoLaunchProtocolsFromOrigins -Value $Json -PropertyType String | Out-Null
+$Current = (Get-ItemProperty $EdgeKey).AutoLaunchProtocolsFromOrigins
+if (-not $Current -or $Current -like '*hubshutdown*') {
+    $Json = '[{"protocol":"hubshutdown","allowed_origins":["file://*"]},{"protocol":"hubboard","allowed_origins":["file://*"]},{"protocol":"hubrestart","allowed_origins":["file://*"]}]'
+    New-ItemProperty $EdgeKey -Name AutoLaunchProtocolsFromOrigins -Value $Json -PropertyType String -Force | Out-Null
 }
 
 # Floating home button (full screen has no tab bar)
