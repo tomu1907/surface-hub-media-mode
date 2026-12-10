@@ -1,2 +1,68 @@
 # surface-hub-media-mode
-Turn a Surface Hub 2 (Teams Rooms) into a media device: full-screen tile launcher for streaming and whiteboard, set up via PowerShell, with rollback.
+
+Turns a Surface Hub 2 running Microsoft Teams Rooms on Windows into a media device: instead of Teams, a full-screen tile launcher starts. Teams Rooms stays installed and can be re-enabled.
+
+> **Disclaimer:** Unofficial project, not affiliated with Microsoft or any streaming service mentioned. Teams Rooms devices are intended for meetings. This use is not supported by Microsoft and may not be covered by the Windows IoT licence. Use at your own risk.
+
+## Features
+
+- Automatic sign-in with a dedicated non-admin account `Media`
+- Tiles for Netflix, Disney+, Prime Video, YouTube, ARD Mediathek, ZDF and a whiteboard
+- Services open in a second tab; a floating home button brings you back
+- Shut down button
+- Return to Teams Rooms with `-Rollback`
+
+## Requirements
+
+- Surface Hub 2 with Teams Rooms on Windows (Windows 11 IoT Enterprise)
+- Access to the local administrator account
+- Microsoft Edge and an internet connection
+- Optional: [OpenBoard](https://openboard.ch), installed before running the script. Without it the tile opens Excalidraw.
+
+## Installation
+
+Open PowerShell as administrator in the script's folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Set-HubMediaMode.ps1
+Restart-Computer
+```
+
+On first use, sign in to your services in Edge.
+
+## Back to Teams Rooms
+
+Sign in as administrator and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Set-HubMediaMode.ps1 -Rollback
+Restart-Computer
+```
+
+## What the script changes
+
+| Area | Change | Removed by `-Rollback` |
+|---|---|---|
+| Auto-logon | Account `Media` instead of `Skype` | Yes |
+| Scheduled tasks | `HubMediaStart`, `HubMediaHome` | Yes |
+| Registry | Protocols `hubshutdown:` and `hubboard:` | Yes |
+| Edge policies | `URLAllowlist`, `AutoLaunchProtocolsFromOrigins` | Yes |
+| Account `Media` | New, no password | No |
+| User rights | Log on locally and shut down for `Media` | No |
+| Files | `C:\ProgramData\HubMedia`, OpenBoard copy and Start menu entry if created | No |
+
+## Security
+
+- The `Media` account has **no password**. Anyone at the device can use it and the services signed in there.
+- Change the default password of the administrator account.
+- The Edge policies apply to all accounts on the device.
+- Not intended for publicly accessible rooms.
+
+## Troubleshooting
+
+| Problem | Solution |
+|---|---|
+| Sign-in method not allowed | Run the script again as administrator |
+| Page is blocked | Check `edge://policy`, add the domain to `$AllowUrls` if needed |
+| Teams starts again | Run the script again after updates or maintenance |
+| OpenBoard does not start | Install OpenBoard, run the script again and check its output |
