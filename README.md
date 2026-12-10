@@ -4,6 +4,8 @@ Turns a Surface Hub 2 running Microsoft Teams Rooms on Windows into a media devi
 
 > **Disclaimer:** Unofficial project, not affiliated with Microsoft or any streaming service mentioned. Teams Rooms devices are intended for meetings. This use is not supported by Microsoft and may not be covered by the Windows IoT licence. Use at your own risk.
 
+![Media Hub dashboard with streaming and whiteboard tiles](screenshots/dashboard.png)
+
 ## Features
 
 - Automatic sign-in with a dedicated non-admin account `Media`
@@ -12,6 +14,13 @@ Turns a Surface Hub 2 running Microsoft Teams Rooms on Windows into a media devi
 - Power menu with shut down and restart
 - Clock, greeting and an ambient mode after 3 minutes of inactivity
 - Return to Teams Rooms with `-Rollback`
+
+## Screenshots
+
+| Power menu | Ambient mode |
+|---|---|
+| ![Power menu with shut down and restart](screenshots/dashboard_power.png) | ![Ambient mode showing a large clock](screenshots/dashboard_ambient.png) |
+| Shut down or restart without administrator access | Starts after 3 minutes without input; the clock moves to protect the display |
 
 ## Requirements
 
