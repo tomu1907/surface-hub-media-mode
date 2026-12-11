@@ -11,6 +11,7 @@ Turns a Surface Hub 2 running Microsoft Teams Rooms on Windows into a media devi
 - Automatic sign-in with a dedicated non-admin account `Media`
 - Tiles for Netflix, Disney+, Prime Video, YouTube, ARD Mediathek, ZDF and a whiteboard
 - Services open in a second tab; a floating home button brings you back
+- Settings page to add, edit and remove tiles
 - Power menu with shut down and restart
 - Clock, greeting and an ambient mode after 3 minutes of inactivity
 - Return to Teams Rooms with `-Rollback`
@@ -21,6 +22,10 @@ Turns a Surface Hub 2 running Microsoft Teams Rooms on Windows into a media devi
 |---|---|
 | ![Power menu with shut down and restart](screenshots/dashboard_power.png) | ![Ambient mode showing a large clock](screenshots/dashboard_ambient.png) |
 | Shut down or restart without administrator access | Starts after 3 minutes without input; the clock moves to protect the display |
+
+### Settings
+
+![Settings page for adding, editing and removing tiles](screenshots/dashboard_settings.png)
 
 ## Requirements
 
@@ -39,6 +44,18 @@ Restart-Computer
 ```
 
 On first use, sign in to your services in Edge.
+
+## Customising tiles
+
+Tap the gear icon to add, edit or remove tiles. Changes are stored in the Edge profile of the `Media` account.
+
+If the device uses an Edge blocklist, new sites must also be allowed once by an administrator:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Set-HubMediaMode.ps1 -AllowSite "arte.tv,twitch.tv"
+```
+
+Pass all additional domains each time you run the script after a rollback.
 
 ## Back to Teams Rooms
 

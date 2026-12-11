@@ -12,7 +12,7 @@
   .\Set-HubMediaMode.ps1              # Enable media mode
   .\Set-HubMediaMode.ps1 -Rollback    # Back to Teams Rooms
 #>
-param([switch]$Rollback)
+param([switch]$Rollback, [string[]]$AllowSite)
 
 $ErrorActionPreference = 'Stop'
 $User     = 'Media'
@@ -28,6 +28,9 @@ $AllowUrls = @(
     'youtube.com', 'accounts.google.com', 'ardmediathek.de', 'ard.de', 'zdf.de',
     'excalidraw.com', 'hubshutdown:*', 'hubboard:*', 'hubrestart:*'
 )
+
+# Additional domains for tiles added in the settings page
+if ($AllowSite) { $AllowUrls += $AllowSite -split ',' }
 
 function Set-AutoLogon([string]$Name) {
     Set-ItemProperty $Winlogon -Name DefaultUserName   -Value $Name
@@ -48,10 +51,11 @@ if ($Rollback) {
     if ($p.AutoLaunchProtocolsFromOrigins -like '*hubshutdown*') {
         Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name AutoLaunchProtocolsFromOrigins
     }
-    900..(899 + $AllowUrls.Count) | ForEach-Object {
-        Remove-ItemProperty $AllowKey -Name "$_" -ErrorAction SilentlyContinue
+    $Key = Get-Item $AllowKey -ErrorAction SilentlyContinue
+    if ($Key) {
+        $Key.Property | Where-Object { $_ -match '^9\d\d$' } |
+            ForEach-Object { Remove-ItemProperty $AllowKey -Name $_ }
     }
-    Unregister-ScheduledTask -TaskName $Task -Confirm:$false -ErrorAction SilentlyContinue
     Write-Host 'Teams Rooms is active again. Please restart: Restart-Computer' -ForegroundColor Green
     return
 }
@@ -131,8 +135,8 @@ $Html = @'
            border-radius: 99px; font-size: 3vh; padding: 2vh 4vh; }
   #power { width: 9vh; height: 9vh; padding: 0; font-size: 4vh; }
   .row { display: grid; gap: 3vh; }
-  #big { flex: 3; grid-template-columns: repeat(4, 1fr); }
-  #small { flex: 1.4; grid-template-columns: repeat(3, 1fr); }
+  #big { flex: 3; grid-template-columns: repeat(auto-fit, minmax(19vw, 1fr)); }
+  #small { flex: 1.4; grid-template-columns: repeat(auto-fit, minmax(25vw, 1fr)); }
   .tile { display: flex; flex-direction: column; align-items: center; justify-content: center;
           gap: 2.5vh; min-height: 0; color: #fff; text-decoration: none; font-size: 3.4vh;
           border-radius: 4vh; border: 1px solid #ffffff26; backdrop-filter: blur(20px);
@@ -146,6 +150,14 @@ $Html = @'
              justify-content: center; gap: 3vh; }
   .overlay.on { display: flex; }
   #menu { background: #000b; }
+  .tools { display: flex; gap: 2vh; }
+  #gear { width: 9vh; height: 9vh; padding: 0; font-size: 4vh; }
+  #settings { background: #0b1020f2; }
+  .panel { width: 80vw; max-height: 88vh; overflow: auto; display: grid; gap: 2vh; font-size: 2.6vh; }
+  .line { display: grid; grid-template-columns: 2fr 3fr 8vh 1.4fr auto; gap: 1.5vh; align-items: center; }
+  input, select { font: inherit; color: #fff; background: #1d2540; border: 1px solid #ffffff2e;
+                  border-radius: 1.5vh; padding: 1.5vh; min-width: 0; height: 8vh; }
+  .actions { display: flex; gap: 2vh; justify-content: flex-end; }
   #ambient { background: #000; }
   #big-time { font-size: 22vh; font-weight: 100; opacity: .55; transition: transform 2s; }
 </style>
@@ -153,7 +165,10 @@ $Html = @'
 <body>
 <header>
   <div><div id="time"></div><div id="greet"></div></div>
-  <button id="power" aria-label="Power">&#x23FB;</button>
+  <div class="tools">
+    <button id="gear" aria-label="Settings">&#x2699;</button>
+    <button id="power" aria-label="Power">&#x23FB;</button>
+  </div>
 </header>
 <div class="row" id="big"></div>
 <div class="row" id="small"></div>
@@ -162,33 +177,96 @@ $Html = @'
   <button data-go="hubrestart:">Restart</button>
   <button>Cancel</button>
 </div>
+<div class="overlay" id="settings">
+  <div class="panel">
+    <h2>Settings &middot; Tiles</h2>
+    <div id="list" class="panel"></div>
+    <div class="actions">
+      <button id="add">Add tile</button><button id="reset">Reset</button>
+      <button id="cancel">Cancel</button><button id="save">Save</button>
+    </div>
+  </div>
+</div>
 <div class="overlay" id="ambient"><div id="big-time"></div></div>
 <script>
   const $ = id => document.getElementById(id);
   const icon = d => `<img src="https://www.google.com/s2/favicons?domain=${d}&sz=128" alt=""
       onerror="this.style.visibility='hidden'">`;
-  function tile(row, name, href, color, art) {
-    $(row).insertAdjacentHTML('beforeend', `<a class="tile" href="${href}" style="--c:${color}"
-      ${href.startsWith('http') ? 'target="media"' : ''}>${art}<span>${name}</span></a>`);
+  const defaults = [
+    ['Netflix', 'https://www.netflix.com', '#e50914', 'big'],
+    ['Disney+', 'https://www.disneyplus.com', '#285adc', 'big'],
+    ['Prime Video', 'https://www.primevideo.com', '#00a8e1', 'big'],
+    ['YouTube', 'https://www.youtube.com', '#ff3c32', 'big'],
+    ['ARD Mediathek', 'https://www.ardmediathek.de', '#4678c8', 'small'],
+    ['ZDF', 'https://www.zdf.de', '#fa7d19', 'small']
+  ].map(([name, url, color, row]) => ({ name, url, color, row }));
+
+  function load() {
+    try { return JSON.parse(localStorage.getItem('tiles')) || defaults; }
+    catch { return defaults; }
   }
-  const web = (row, name, d, color) => tile(row, name, `https://www.${d}`, color, icon(d));
-  web('big', 'Netflix', 'netflix.com', '229 9 20');
-  web('big', 'Disney+', 'disneyplus.com', '40 90 220');
-  web('big', 'Prime Video', 'primevideo.com', '0 168 225');
-  web('big', 'YouTube', 'youtube.com', '255 60 50');
-  web('small', 'ARD Mediathek', 'ardmediathek.de', '70 120 200');
-  web('small', 'ZDF', 'zdf.de', '250 125 25');
+  const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(' ');
   const pen = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6">
     <rect x="2" y="4" width="20" height="14" rx="2"/><path d="M7 14l2-4 3 3 5-6M8 21h8"/></svg>`;
   const board = __BOARD__;
-  tile('small', 'Whiteboard', board ? 'hubboard:' : 'https://excalidraw.com', '60 180 120', pen);
 
-  document.querySelectorAll('.tile').forEach(t => t.addEventListener('click', () => {
-    const label = t.querySelector('span'), name = label.textContent;
-    if (name.startsWith('Opening')) return;
-    label.textContent = 'Opening \u2026';
-    setTimeout(() => label.textContent = name, 2500);
-  }));
+  function render() {
+    $('big').textContent = $('small').textContent = '';
+    for (const t of load()) {
+      let host;
+      try { host = new URL(t.url).hostname; } catch { continue; }
+      tile(t.row, t.name, t.url, rgb(t.color), icon(host));
+    }
+    tile('small', 'Whiteboard', board ? 'hubboard:' : 'https://excalidraw.com', '60 180 120', pen);
+  }
+  // Names and URLs are set as text/attributes, never as HTML
+  function tile(row, name, href, color, art) {
+    const a = document.createElement('a');
+    a.className = 'tile'; a.href = href; a.style.setProperty('--c', color);
+    if (href.startsWith('https')) a.target = 'media';
+    a.innerHTML = art + '<span></span>';
+    const label = a.querySelector('span');
+    label.textContent = name;
+    a.onclick = () => {
+      label.textContent = 'Opening \u2026';
+      setTimeout(() => label.textContent = name, 2500);
+    };
+    $(row).append(a);
+  }
+
+  function line(t) {
+    const d = document.createElement('div');
+    d.className = 'line';
+    d.innerHTML = `<input placeholder="Name"><input type="url" placeholder="https://..."><input type="color">
+      <select><option value="big">Large</option><option value="small">Small</option></select>
+      <button>Remove</button>`;
+    const [name, url, color] = d.querySelectorAll('input');
+    name.value = t.name; url.value = t.url; color.value = t.color;
+    d.querySelector('select').value = t.row;
+    d.querySelector('button').onclick = () => d.remove();
+    $('list').append(d);
+  }
+  const fill = tiles => { $('list').textContent = ''; tiles.forEach(line); };
+  $('gear').onclick = () => { fill(load()); $('settings').classList.add('on'); };
+  $('add').onclick = () => line({ name: '', url: 'https://', color: '#7a5cff', row: 'small' });
+  $('reset').onclick = () => fill(defaults);
+  $('cancel').onclick = () => $('settings').classList.remove('on');
+  $('save').onclick = () => {
+    const tiles = [];
+    for (const d of $('list').children) {
+      const [name, url, color] = d.querySelectorAll('input');
+      let ok = false;
+      try { ok = new URL(url.value).protocol === 'https:'; } catch {}
+      if (!name.value.trim() || !ok) { alert('Each tile needs a name and an https:// address.'); return; }
+      tiles.push({ name: name.value.trim(), url: url.value, color: color.value,
+                   row: d.querySelector('select').value });
+    }
+    try { localStorage.setItem('tiles', JSON.stringify(tiles)); }
+    catch { alert('Settings could not be saved.'); return; }
+    $('settings').classList.remove('on');
+    render();
+  };
+  render();
 
   $('power').onclick = () => $('menu').classList.add('on');
   $('menu').onclick = e => {
