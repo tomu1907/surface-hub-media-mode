@@ -87,24 +87,40 @@
 
   const load = () => defaults;
   const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(' ');
-  const pen = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6">
+  const doc = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6">
     <rect x="2" y="4" width="20" height="14" rx="2"/><path d="M7 14l2-4 3 3 5-6M8 21h8"/></svg>`;
-  const board = true;
+  const page = doc.replace('<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M7 14l2-4 3 3 5-6M8 21h8"/>',
+    '<path d="M6 2h9l4 4v16H6z"/><path d="M14 2v5h5M9 12h7M9 16h7"/>');
+
+  // Local pages: a file name (or full path) inside C:\surface_script becomes a file:// address
+  const LOCAL = 'file:///C:/surface_script/';
+  function toUrl(v) {
+    v = v.trim();
+    if (/^https:\/\//i.test(v)) return v;
+    v = v.replace(/^[a-z]:[\\/]+surface_script[\\/]+/i, '').replace(/\\/g, '/');
+    if (!/\.html?$/i.test(v) || v.split('/').includes('..') || /^[a-z]:|^\//i.test(v)) return null;
+    return LOCAL + v.split('/').map(encodeURIComponent).join('/');
+  }
+  const toText = u => u.startsWith(LOCAL) ? decodeURIComponent(u.slice(LOCAL.length)) : u;
 
   function render() {
     $('big').textContent = $('small').textContent = '';
     for (const t of load()) {
-      let host;
-      try { host = new URL(t.url).hostname; } catch { continue; }
-      tile(t.row, t.name, t.url, rgb(t.color), icon(host));
+      let art;
+      if (t.url.startsWith(LOCAL)) art = page;
+      else {
+        try { art = icon(new URL(t.url).hostname); } catch { continue; }
+      }
+      tile(t.row, t.name, t.url, rgb(t.color), art);
     }
-    tile('small', 'Whiteboard', board ? 'hubboard:' : 'https://excalidraw.com', '60 180 120', pen);
+    // Built-in tile: whiteboard.html from C:\\surface_script
+    tile('small', 'Whiteboard', LOCAL + 'whiteboard.html', '60 180 120', doc);
   }
   // Names and URLs are set as text/attributes, never as HTML
   function tile(row, name, href, color, art) {
     const a = document.createElement('a');
     a.className = 'tile'; a.href = href; a.style.setProperty('--c', color);
-    if (href.startsWith('https')) a.target = 'media';
+    if (href.startsWith('https') || href.startsWith(LOCAL)) a.target = 'media';
     a.innerHTML = art + '<span></span>';
     const label = a.querySelector('span');
     label.textContent = name;
@@ -114,11 +130,11 @@
   function line(t) {
     const d = document.createElement('div');
     d.className = 'line';
-    d.innerHTML = `<input placeholder="Name"><input type="url" placeholder="https://..."><input type="color">
+    d.innerHTML = `<input placeholder="Name"><input placeholder="https://... or file.html"><input type="color">
       <select><option value="big">Large</option><option value="small">Small</option></select>
       <button>Remove</button>`;
     const [name, url, color] = d.querySelectorAll('input');
-    name.value = t.name; url.value = t.url; color.value = t.color;
+    name.value = t.name; url.value = toText(t.url); color.value = t.color;
     d.querySelector('select').value = t.row;
     d.querySelector('button').onclick = () => d.remove();
     $('list').append(d);
@@ -132,10 +148,12 @@
     const tiles = [];
     for (const d of $('list').children) {
       const [name, url, color] = d.querySelectorAll('input');
-      let ok = false;
-      try { ok = new URL(url.value).protocol === 'https:'; } catch {}
-      if (!name.value.trim() || !ok) { alert('Each tile needs a name and an https:// address.'); return; }
-      tiles.push({ name: name.value.trim(), url: url.value, color: color.value,
+      const address = toUrl(url.value);
+      if (!name.value.trim() || !address) {
+        alert('Each tile needs a name and either an https:// address or an .html file in C:\\surface_script.');
+        return;
+      }
+      tiles.push({ name: name.value.trim(), url: address, color: color.value,
                    row: d.querySelector('select').value });
     }
     $('settings').classList.remove('on');
