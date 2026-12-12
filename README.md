@@ -4,12 +4,12 @@ Turns a Surface Hub 2 running Microsoft Teams Rooms on Windows into a media devi
 
 > **Disclaimer:** Unofficial project, not affiliated with Microsoft or any streaming service mentioned. Teams Rooms devices are intended for meetings. This use is not supported by Microsoft and may not be covered by the Windows IoT licence. Use at your own risk.
 
-![Media Hub dashboard with streaming and whiteboard tiles](screenshots/dashboard.png)
+![Media Hub dashboard with streaming tiles](screenshots/dashboard.png)
 
 ## Features
 
 - Automatic sign-in with a dedicated non-admin account `Media`
-- Tiles for Netflix, Disney+, Prime Video, YouTube, ARD Mediathek, ZDF and a whiteboard
+- Tiles for Netflix, Disney+, Prime Video, YouTube, ARD Mediathek, ZDF, a whiteboard and any local HTML page
 - Services open in a second tab; a floating home button brings you back
 - Settings page to add, edit and remove tiles
 - Power menu with shut down and restart
@@ -32,7 +32,10 @@ Turns a Surface Hub 2 running Microsoft Teams Rooms on Windows into a media devi
 - Surface Hub 2 with Teams Rooms on Windows (Windows 11 IoT Enterprise)
 - Access to the local administrator account
 - Microsoft Edge and an internet connection
-- Optional: [OpenBoard](https://openboard.ch), installed before running the script. Without it the tile opens Excalidraw.
+
+## Whiteboard
+
+The Whiteboard tile opens `C:\surface_script\whiteboard.html`. Put your own `whiteboard.html` next to `Set-HubMediaMode.ps1` and the script copies it to that folder, or copy it there yourself. Without the file the tile stays empty.
 
 ## Installation
 
@@ -48,6 +51,8 @@ On first use, sign in to your services in Edge.
 ## Customising tiles
 
 Tap the gear icon to add, edit or remove tiles. Changes are stored in the Edge profile of the `Media` account.
+
+To show your own HTML pages, copy them into `C:\surface_script` (created by the script, read-only for the `Media` account) and enter the file name in the tile's address field, for example `timer.html` or `kids\math.html`. Only files inside this folder can be used.
 
 If the device uses an Edge blocklist, new sites must also be allowed once by an administrator:
 
@@ -72,11 +77,11 @@ Restart-Computer
 |---|---|---|
 | Auto-logon | Account `Media` instead of `Skype` | Yes |
 | Scheduled tasks | `HubMediaStart`, `HubMediaHome` | Yes |
-| Registry | Protocols `hubshutdown:`, `hubrestart:` and `hubboard:` | Yes |
+| Registry | Protocols `hubshutdown:` and `hubrestart:` | Yes |
 | Edge policies | `URLAllowlist`, `AutoLaunchProtocolsFromOrigins` | Yes |
 | Account `Media` | New, no password | No |
 | User rights | Log on locally and shut down for `Media` | No |
-| Files | `C:\ProgramData\HubMedia`, OpenBoard copy and Start menu entry if created | No |
+| Files | `C:\ProgramData\HubMedia`, `C:\surface_script` | No |
 
 ## Security
 
@@ -92,4 +97,3 @@ Restart-Computer
 | Sign-in method not allowed | Run the script again as administrator |
 | Page is blocked | Check `edge://policy`, add the domain to `$AllowUrls` if needed |
 | Teams starts again | Run the script again after updates or maintenance |
-| OpenBoard does not start | Run the script again and check `%LOCALAPPDATA%\HubMedia-board.log` of the `Media` account |

@@ -22,11 +22,13 @@ $Winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
 
 # Exceptions to an Edge blocklist (value names from 900 so nothing gets overwritten)
 $AllowKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLAllowlist'
+$PagesDir = 'C:\surface_script'
 $AllowUrls = @(
+    'file:///C:/surface_script/',
     "file:///$($Dir.Replace('\','/'))/index.html",
     'netflix.com', 'disneyplus.com', 'primevideo.com', 'amazon.de', 'amazon.com',
     'youtube.com', 'accounts.google.com', 'ardmediathek.de', 'ard.de', 'zdf.de',
-    'excalidraw.com', 'hubshutdown:*', 'hubboard:*', 'hubrestart:*'
+    'hubshutdown:*', 'hubrestart:*'
 )
 
 # Additional domains for tiles added in the settings page
@@ -46,7 +48,7 @@ if (-not (Get-LocalUser -Name 'Skype' -ErrorAction SilentlyContinue)) {
 if ($Rollback) {
     Set-AutoLogon 'Skype'
     Unregister-ScheduledTask -TaskName 'HubMediaHome' -Confirm:$false -ErrorAction SilentlyContinue
-    Remove-Item 'HKLM:\SOFTWARE\Classes\hubshutdown', 'HKLM:\SOFTWARE\Classes\hubboard', 'HKLM:\SOFTWARE\Classes\hubrestart' -Recurse -ErrorAction SilentlyContinue
+    Remove-Item 'HKLM:\SOFTWARE\Classes\hubshutdown', 'HKLM:\SOFTWARE\Classes\hubrestart' -Recurse -ErrorAction SilentlyContinue
     $p = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -ErrorAction SilentlyContinue
     if ($p.AutoLaunchProtocolsFromOrigins -like '*hubshutdown*') {
         Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name AutoLaunchProtocolsFromOrigins
@@ -65,6 +67,16 @@ $Edge = @(
     "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $Edge) { throw 'Microsoft Edge was not found.' }
+
+# Folder for local HTML pages that can be added as tiles (read-only for non-admins)
+New-Item -ItemType Directory -Path $PagesDir -Force | Out-Null
+# whiteboard.html next to this script is copied into the folder (used by the Whiteboard tile)
+if (Test-Path "$PSScriptRoot\whiteboard.html") {
+    Copy-Item "$PSScriptRoot\whiteboard.html" "$PagesDir\whiteboard.html" -Force
+}
+if (-not (Test-Path "$PagesDir\whiteboard.html")) {
+    Write-Warning "$PagesDir\whiteboard.html is missing. The Whiteboard tile stays empty until you add it."
+}
 
 # 1) Local non-admin account (blank password, like the Skype account)
 if (-not (Get-LocalUser -Name $User -ErrorAction SilentlyContinue)) {
@@ -206,24 +218,40 @@ $Html = @'
     catch { return defaults; }
   }
   const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(' ');
-  const pen = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6">
+  const doc = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6">
     <rect x="2" y="4" width="20" height="14" rx="2"/><path d="M7 14l2-4 3 3 5-6M8 21h8"/></svg>`;
-  const board = __BOARD__;
+  const page = doc.replace('<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M7 14l2-4 3 3 5-6M8 21h8"/>',
+    '<path d="M6 2h9l4 4v16H6z"/><path d="M14 2v5h5M9 12h7M9 16h7"/>');
+
+  // Local pages: a file name (or full path) inside C:\surface_script becomes a file:// address
+  const LOCAL = 'file:///C:/surface_script/';
+  function toUrl(v) {
+    v = v.trim();
+    if (/^https:\/\//i.test(v)) return v;
+    v = v.replace(/^[a-z]:[\\/]+surface_script[\\/]+/i, '').replace(/\\/g, '/');
+    if (!/\.html?$/i.test(v) || v.split('/').includes('..') || /^[a-z]:|^\//i.test(v)) return null;
+    return LOCAL + v.split('/').map(encodeURIComponent).join('/');
+  }
+  const toText = u => u.startsWith(LOCAL) ? decodeURIComponent(u.slice(LOCAL.length)) : u;
 
   function render() {
     $('big').textContent = $('small').textContent = '';
     for (const t of load()) {
-      let host;
-      try { host = new URL(t.url).hostname; } catch { continue; }
-      tile(t.row, t.name, t.url, rgb(t.color), icon(host));
+      let art;
+      if (t.url.startsWith(LOCAL)) art = page;
+      else {
+        try { art = icon(new URL(t.url).hostname); } catch { continue; }
+      }
+      tile(t.row, t.name, t.url, rgb(t.color), art);
     }
-    tile('small', 'Whiteboard', board ? 'hubboard:' : 'https://excalidraw.com', '60 180 120', pen);
+    // Built-in tile: whiteboard.html from C:\\surface_script
+    tile('small', 'Whiteboard', LOCAL + 'whiteboard.html', '60 180 120', doc);
   }
   // Names and URLs are set as text/attributes, never as HTML
   function tile(row, name, href, color, art) {
     const a = document.createElement('a');
     a.className = 'tile'; a.href = href; a.style.setProperty('--c', color);
-    if (href.startsWith('https')) a.target = 'media';
+    if (href.startsWith('https') || href.startsWith(LOCAL)) a.target = 'media';
     a.innerHTML = art + '<span></span>';
     const label = a.querySelector('span');
     label.textContent = name;
@@ -237,11 +265,11 @@ $Html = @'
   function line(t) {
     const d = document.createElement('div');
     d.className = 'line';
-    d.innerHTML = `<input placeholder="Name"><input type="url" placeholder="https://..."><input type="color">
+    d.innerHTML = `<input placeholder="Name"><input placeholder="https://... or file.html"><input type="color">
       <select><option value="big">Large</option><option value="small">Small</option></select>
       <button>Remove</button>`;
     const [name, url, color] = d.querySelectorAll('input');
-    name.value = t.name; url.value = t.url; color.value = t.color;
+    name.value = t.name; url.value = toText(t.url); color.value = t.color;
     d.querySelector('select').value = t.row;
     d.querySelector('button').onclick = () => d.remove();
     $('list').append(d);
@@ -255,10 +283,12 @@ $Html = @'
     const tiles = [];
     for (const d of $('list').children) {
       const [name, url, color] = d.querySelectorAll('input');
-      let ok = false;
-      try { ok = new URL(url.value).protocol === 'https:'; } catch {}
-      if (!name.value.trim() || !ok) { alert('Each tile needs a name and an https:// address.'); return; }
-      tiles.push({ name: name.value.trim(), url: url.value, color: color.value,
+      const address = toUrl(url.value);
+      if (!name.value.trim() || !address) {
+        alert('Each tile needs a name and either an https:// address or an .html file in C:\\surface_script.');
+        return;
+      }
+      tiles.push({ name: name.value.trim(), url: address, color: color.value,
                    row: d.querySelector('select').value });
     }
     try { localStorage.setItem('tiles', JSON.stringify(tiles)); }
@@ -300,35 +330,6 @@ $Html = @'
 </html>
 '@
 
-# Look for OpenBoard; without it the tile opens Excalidraw in the browser
-function Find-Board([string[]]$Paths) {
-    Get-ChildItem $Paths -Recurse -Filter 'OpenBoard.exe' -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
-}
-$Global = "$env:ProgramFiles\OpenBoard*", "${env:ProgramFiles(x86)}\OpenBoard*"
-$Board = Find-Board $Global
-if (-not $Board) {
-    # Installed for one user only: copy to "Program Files"
-    $Local = Find-Board "$env:SystemDrive\Users\*\AppData\Local\Programs\OpenBoard*",
-        "$env:SystemDrive\Users\*\AppData\Local\OpenBoard*", "$env:SystemDrive\OpenBoard*"
-    if ($Local) {
-        Write-Host "Found OpenBoard in $($Local.DirectoryName), copying to Program Files ..."
-        Copy-Item $Local.DirectoryName "$env:ProgramFiles\OpenBoard" -Recurse -Force
-        $Board = Find-Board $Global
-    }
-}
-if ($Board) {
-    # Start menu entry for all accounts
-    $Lnk = (New-Object -ComObject WScript.Shell).CreateShortcut(
-        "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\OpenBoard.lnk")
-    $Lnk.TargetPath = $Board.FullName
-    $Lnk.WorkingDirectory = $Board.DirectoryName
-    $Lnk.Save()
-    Write-Host "OpenBoard: $($Board.FullName)" -ForegroundColor Green
-} else {
-    Write-Warning 'OpenBoard.exe not found. The tile opens Excalidraw.'
-}
-$Html = $Html.Replace('__BOARD__', $(if ($Board) { 'true' } else { 'false' }))
 Set-Content -Path "$Dir\index.html" -Value $Html -Encoding UTF8
 
 # Custom protocols for the buttons (fixed commands, no parameters from the page)
@@ -341,34 +342,9 @@ function Register-Protocol([string]$Name, [string]$Command) {
 }
 Register-Protocol 'hubshutdown' "`"$env:SystemRoot\System32\shutdown.exe`" /s /t 0"
 
-# Start OpenBoard through a helper: sets the working directory, prefers the user's own
-# installation, brings the window to the front and logs errors
-$BoardScript = @'
-$log = "$env:LOCALAPPDATA\HubMedia-board.log"
-try {
-    $exe = $null
-    foreach ($path in "$env:LOCALAPPDATA\Programs\OpenBoard*", "$env:LOCALAPPDATA\OpenBoard*",
-                      "$env:ProgramFiles\OpenBoard*", "${env:ProgramFiles(x86)}\OpenBoard*") {
-        $exe = Get-ChildItem $path -Recurse -Filter OpenBoard.exe -ErrorAction SilentlyContinue |
-            Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        if ($exe) { break }
-    }
-    if (-not $exe) { throw 'OpenBoard.exe not found' }
-    "$(Get-Date) starting $($exe.FullName)" | Set-Content $log
-    $p = Get-Process OpenBoard -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $p) { $p = Start-Process $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru }
-    $ws = New-Object -ComObject WScript.Shell
-    foreach ($try in 1..20) {
-        Start-Sleep -Milliseconds 500
-        if ($p.HasExited) { throw "OpenBoard exited with code $($p.ExitCode)" }
-        if ($ws.AppActivate($p.Id)) { break }
-    }
-} catch { "$(Get-Date) $_" | Add-Content $log }
-'@
-Set-Content -Path "$Dir\board.ps1" -Value $BoardScript -Encoding UTF8
-if ($Board) {
-    Register-Protocol 'hubboard' "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Dir\board.ps1`""
-}
+# Clean up the removed whiteboard feature from earlier versions
+Remove-Item 'HKLM:\SOFTWARE\Classes\hubboard' -Recurse -ErrorAction SilentlyContinue
+Remove-Item "$Dir\board.ps1", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\OpenBoard.lnk" -ErrorAction SilentlyContinue
 
 Register-Protocol 'hubrestart' "`"$env:SystemRoot\System32\shutdown.exe`" /r /t 0"
 
@@ -377,7 +353,7 @@ $EdgeKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
 if (-not (Test-Path $EdgeKey)) { New-Item $EdgeKey -Force | Out-Null }
 $Current = (Get-ItemProperty $EdgeKey).AutoLaunchProtocolsFromOrigins
 if (-not $Current -or $Current -like '*hubshutdown*') {
-    $Json = '[{"protocol":"hubshutdown","allowed_origins":["file://*"]},{"protocol":"hubboard","allowed_origins":["file://*"]},{"protocol":"hubrestart","allowed_origins":["file://*"]}]'
+    $Json = '[{"protocol":"hubshutdown","allowed_origins":["file://*"]},{"protocol":"hubrestart","allowed_origins":["file://*"]}]'
     New-ItemProperty $EdgeKey -Name AutoLaunchProtocolsFromOrigins -Value $Json -PropertyType String -Force | Out-Null
 }
 
